@@ -92,8 +92,13 @@ def generate_recap(movie_path, subtitle_path, config, client=None, progress=lamb
     with stage(4):
         synthesize(events)
 
+    strict_budget = config["recap"].get("strict_budget", False)
+
     with stage(5):
-        enforce_duration_budget(events, budget, client, synthesize, config["model"]["max_retries"])
+        enforce_duration_budget(
+            events, budget, client, synthesize,
+            config["model"]["max_retries"], strict=strict_budget,
+        )
         save_events()
         select_video_clips(events, duration, config["alignment"])
         validate_selected_clips(events, duration)
@@ -109,6 +114,8 @@ def generate_recap(movie_path, subtitle_path, config, client=None, progress=lamb
         recap_path = compose_recap(events, job_dir, config["video"], config["output"]["burn_subtitles"])
         recap_duration = probe_duration(recap_path)
 
+    within_budget = recap_duration <= budget
+    budget_overrun_seconds = round(max(0.0, recap_duration - budget), 2)
     write_json(job_dir / "metadata.json", {
         "model_name": client.model_name,
         "model_calls": client.calls,
@@ -121,13 +128,20 @@ def generate_recap(movie_path, subtitle_path, config, client=None, progress=lamb
         "movie_duration": duration,
         "target_duration": budget,
         "recap_duration": recap_duration,
+        "within_budget": within_budget,
+        "budget_overrun_seconds": budget_overrun_seconds,
+        "strict_budget": strict_budget,
         "compression_ratio": round(recap_duration / duration, 4),
         "stage_seconds": timings,
     })
     log.info("recap.mp4: %.2fs (budget %.2fs)", recap_duration, budget)
+    if not within_budget:
+        message = f"recap.mp4 is {recap_duration:.2f}s, over the {budget:.2f}s budget ({job_dir})"
+        if strict_budget:
+            log.removeHandler(handler)
+            raise RuntimeError(message)
+        log.warning("%s; continuing because strict_budget is disabled", message)
     log.removeHandler(handler)
-    if recap_duration > budget:
-        raise RuntimeError(f"recap.mp4 is {recap_duration:.2f}s, over the {budget:.2f}s budget ({job_dir})")
     return job_dir
 
 

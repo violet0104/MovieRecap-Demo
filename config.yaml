@@ -17,6 +17,7 @@ recap:
   preferred_max_events: 40
   estimated_words_per_minute: 150
   word_budget_factor: 0.95
+  strict_budget: false
 
 tts:
   voice: en-US-GuyNeural
